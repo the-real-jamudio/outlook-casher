@@ -11,19 +11,37 @@ export interface DayForecast {
 }
 
 export interface ScoredDay extends DayForecast {
-  workabilityScore: number; // 0-100
-  rating: "great" | "good" | "marginal" | "washout";
+  // Operational: "Can we wash today?"
+  operationalScore: number; // 0-100
+  operationalRating: "great" | "good" | "marginal" | "washout";
+
+  // Ad Spend: "Should we buy ads today?" (predictive, looks ahead)
+  adSpendScore: number; // 0-100
+  adSpendRating: "push" | "steady" | "reduce" | "pause";
+
   reasons: string[];
+  adReasons: string[];
+
+  // Planning alert: washout day but high ad spend because a Sun Window is coming
+  planningAlert: boolean;
+  planningAlertMessage: string | null;
+
+  // Flags
+  isFrozen: boolean; // hard freeze kill-switch active
+  isSunWindowLeadUp: boolean; // 1-3 days before a great day
+  sunWindowTarget: string | null; // date of the upcoming great day
 }
 
 export interface WeeklyBudget {
   weekLabel: string;
   totalWorkableDays: number;
   totalDays: number;
-  averageScore: number;
+  averageOperationalScore: number;
+  averageAdSpendScore: number;
   recommendedBudget: number;
   recommendedDailyBudget: number;
   budgetReason: string;
+  bankedSavings: number; // money saved from bad days, redistributed forward
   days: ScoredDay[];
 }
 

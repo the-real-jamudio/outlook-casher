@@ -1,3 +1,5 @@
+export type SeasonMode = "pressure-washing" | "fall-cleanup";
+
 export interface DayForecast {
   date: string; // YYYY-MM-DD
   dayOfWeek: string;
@@ -7,11 +9,12 @@ export interface DayForecast {
   precipAmount: number; // inches
   weatherCode: number;
   weatherDescription: string;
-  windSpeed: number; // mph
+  windSpeed: number; // mph (sustained max)
+  windGusts: number; // mph (gusts)
 }
 
 export interface ScoredDay extends DayForecast {
-  // Operational: "Can we wash today?"
+  // Operational: "Can we wash / blow leaves today?"
   operationalScore: number; // 0-100
   operationalRating: "great" | "good" | "marginal" | "washout";
 
@@ -27,9 +30,14 @@ export interface ScoredDay extends DayForecast {
   planningAlertMessage: string | null;
 
   // Flags
-  isFrozen: boolean; // hard freeze kill-switch active
-  isSunWindowLeadUp: boolean; // 1-3 days before a great day
-  sunWindowTarget: string | null; // date of the upcoming great day
+  isFrozen: boolean;
+  isStormWatch: boolean;
+  isHeatAdvisory: boolean;
+  isSunWindowLeadUp: boolean;
+  sunWindowTarget: string | null;
+
+  // Season mode active for this day
+  seasonMode: SeasonMode;
 }
 
 export interface WeeklyBudget {
@@ -41,7 +49,7 @@ export interface WeeklyBudget {
   recommendedBudget: number;
   recommendedDailyBudget: number;
   budgetReason: string;
-  bankedSavings: number; // money saved from bad days, redistributed forward
+  bankedSavings: number;
   days: ScoredDay[];
 }
 
@@ -49,13 +57,15 @@ export interface SeasonConfig {
   annualBudget: number;
   seasonStart: string; // MM-DD
   seasonEnd: string; // MM-DD
+  fallCleanupStart: string; // MM-DD — when fall cleanup mode activates
   serviceArea: string;
 }
 
 export const DEFAULT_CONFIG: SeasonConfig = {
   annualBudget: 25000,
-  seasonStart: "04-01", // April 1
-  seasonEnd: "10-31", // October 31
+  seasonStart: "04-01",
+  seasonEnd: "11-15", // Extended to mid-Nov for fall cleanup
+  fallCleanupStart: "10-01", // October 1 — leaf season begins
   serviceArea: "Monmouth & Ocean Counties, NJ",
 };
 
@@ -90,3 +100,10 @@ export const WEATHER_CODES: Record<number, string> = {
   96: "Thunderstorm with slight hail",
   99: "Thunderstorm with heavy hail",
 };
+
+// Weather codes considered "light precipitation" — OK for leaf cleanup
+export const LIGHT_PRECIP_CODES = [51, 53, 61, 80];
+
+// Weather codes that are severe / storm-level
+export const SEVERE_WEATHER_CODES = [65, 67, 75, 82, 86, 95, 96, 99];
+export const MODERATE_WEATHER_CODES = [63, 66, 73, 81, 85];

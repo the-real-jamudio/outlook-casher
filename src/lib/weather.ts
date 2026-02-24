@@ -14,6 +14,7 @@ interface OpenMeteoResponse {
     precipitation_probability_max: number[];
     weather_code: number[];
     wind_speed_10m_max: number[];
+    wind_gusts_10m_max: number[];
   };
 }
 
@@ -23,7 +24,7 @@ export async function fetchWeatherForecast(): Promise<DayForecast[]> {
   url.searchParams.set("longitude", LONGITUDE.toString());
   url.searchParams.set(
     "daily",
-    "temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,weather_code,wind_speed_10m_max"
+    "temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,weather_code,wind_speed_10m_max,wind_gusts_10m_max"
   );
   url.searchParams.set("temperature_unit", "fahrenheit");
   url.searchParams.set("wind_speed_unit", "mph");
@@ -50,5 +51,6 @@ export async function fetchWeatherForecast(): Promise<DayForecast[]> {
     weatherDescription:
       WEATHER_CODES[data.daily.weather_code[i]] || "Unknown",
     windSpeed: Math.round(data.daily.wind_speed_10m_max[i]),
+    windGusts: Math.round(data.daily.wind_gusts_10m_max[i]),
   }));
 }

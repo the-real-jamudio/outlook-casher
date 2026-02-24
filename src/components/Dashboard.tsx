@@ -37,8 +37,8 @@ export default function Dashboard() {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="text-center">
-          <div className="inline-block w-8 h-8 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin mb-4" />
-          <p className="text-slate-400">Loading weather forecast...</p>
+          <div className="inline-block w-10 h-10 border-3 border-emerald-500 border-t-transparent rounded-full animate-spin mb-4" />
+          <p className="text-slate-300 text-lg">Loading weather forecast...</p>
         </div>
       </div>
     );
@@ -47,12 +47,12 @@ export default function Dashboard() {
   if (error || !data) {
     return (
       <div className="min-h-screen flex items-center justify-center">
-        <div className="text-center bg-red-900/30 border border-red-500/40 rounded-xl p-6 max-w-md">
-          <p className="text-red-400 font-bold mb-2">Failed to load data</p>
-          <p className="text-sm text-slate-400">{error}</p>
+        <div className="text-center bg-red-900/30 border border-red-500/40 rounded-2xl p-8 max-w-md">
+          <p className="text-red-400 font-bold text-lg mb-2">Failed to load data</p>
+          <p className="text-sm text-slate-300">{error}</p>
           <button
             onClick={() => window.location.reload()}
-            className="mt-4 px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded-lg text-sm transition-colors"
+            className="mt-4 px-6 py-2.5 bg-slate-700 hover:bg-slate-600 rounded-xl text-sm font-medium transition-colors"
           >
             Retry
           </button>
@@ -65,15 +65,17 @@ export default function Dashboard() {
     <div className="min-h-screen">
       {/* Header */}
       <header className="border-b border-[var(--card-border)] bg-[var(--card-bg)]">
-        <div className="max-w-7xl mx-auto px-4 py-4 sm:py-5">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <div>
-              <h1 className="text-xl sm:text-2xl font-bold">OutlookCasher</h1>
-              <p className="text-sm text-slate-400">
-                Predictive ad spend advisor for pressure washing
+              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+                OutlookCasher
+              </h1>
+              <p className="text-sm text-slate-300 mt-0.5">
+                Predictive ad spend advisor for A+ Powerwashing
               </p>
             </div>
-            <div className="text-sm text-slate-500">
+            <div className="text-sm text-slate-400">
               Updated {new Date(data.fetchedAt).toLocaleString()}
             </div>
           </div>
@@ -81,7 +83,7 @@ export default function Dashboard() {
       </header>
 
       {/* Content */}
-      <main className="max-w-7xl mx-auto px-4 py-6">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
         <SeasonOverview
           weeks={data.weeks}
           annualBudget={DEFAULT_CONFIG.annualBudget}
@@ -92,88 +94,104 @@ export default function Dashboard() {
         ))}
 
         {/* How it works */}
-        <div className="bg-[var(--card-bg)] border border-[var(--card-border)] rounded-xl p-5 mt-4">
-          <h3 className="font-semibold mb-4">How the Predictive Engine Works</h3>
+        <div className="bg-[var(--card-bg)] border border-[var(--card-border)] rounded-2xl p-6 mt-6">
+          <h3 className="text-lg font-bold mb-5">How the Predictive Engine Works</h3>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-sm">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 text-sm">
             {/* Dual scoring */}
             <div>
-              <h4 className="text-slate-300 font-medium mb-2">Two Scores per Day</h4>
-              <div className="space-y-2 text-slate-400">
+              <h4 className="text-slate-200 font-semibold mb-3">Two Scores per Day</h4>
+              <div className="space-y-3 text-slate-300">
                 <p>
-                  <strong className="text-slate-300">OPS (Operational):</strong>{" "}
-                  &quot;Can we physically wash today?&quot; Based on rain, temperature,
-                  wind, and severe weather.
+                  <strong className="text-white">OPS (Operational):</strong>{" "}
+                  Can we physically work today? Based on rain, temperature,
+                  wind gusts, and severe weather.
                 </p>
                 <p>
-                  <strong className="text-slate-300">ADS (Ad Spend):</strong>{" "}
-                  &quot;Should we buy ads today?&quot; Predictive — looks 4 days ahead.
-                  A rainy Wednesday with a sunny Saturday coming scores HIGH for
-                  ads because homeowners are in planning mode.
+                  <strong className="text-white">ADS (Ad Spend):</strong>{" "}
+                  Should we buy ads today? Looks 4 days ahead.
+                  A rainy Wednesday before a sunny Saturday scores HIGH
+                  because homeowners are planning from the couch.
                 </p>
               </div>
             </div>
 
-            {/* Key concepts */}
+            {/* Alerts & modes */}
             <div>
-              <h4 className="text-slate-300 font-medium mb-2">Key Strategies</h4>
-              <div className="space-y-2 text-slate-400">
+              <h4 className="text-slate-200 font-semibold mb-3">Alerts & Strategies</h4>
+              <div className="space-y-3 text-slate-300">
                 <p>
-                  <span className="inline-block bg-emerald-500/20 text-emerald-400 text-xs font-bold px-2 py-0.5 rounded-full mr-1">
+                  <span className="inline-block bg-yellow-400 text-black text-xs font-extrabold px-2 py-0.5 rounded-full mr-1.5">
                     SUN WINDOW
                   </span>
-                  Great day within 3 days → 1.2× ad spend boost to capture
-                  planners.
+                  Great day within 3 days → 1.2× ad spend boost.
                 </p>
                 <p>
-                  <span className="inline-block bg-amber-500/20 text-amber-400 text-xs font-bold px-2 py-0.5 rounded-full mr-1">
+                  <span className="inline-block bg-blue-500 text-white text-xs font-extrabold px-2 py-0.5 rounded-full mr-1.5">
                     PLAN AHEAD
                   </span>
-                  Washout day but high ad value — homeowners browsing from their
-                  couch.
+                  Washout day but high ad value — capture intent.
                 </p>
                 <p>
-                  <span className="inline-block bg-cyan-500/20 text-cyan-400 text-xs font-bold px-2 py-0.5 rounded-full mr-1">
+                  <span className="inline-block bg-red-600 text-white text-xs font-extrabold px-2 py-0.5 rounded-full mr-1.5">
+                    STORM WATCH
+                  </span>
+                  35+ mph gusts or severe weather — everything paused.
+                </p>
+                <p>
+                  <span className="inline-block bg-orange-500 text-white text-xs font-extrabold px-2 py-0.5 rounded-full mr-1.5">
+                    HEAT ADVISORY
+                  </span>
+                  92°F+ — crews down, but ads stay high (people inside browsing).
+                </p>
+                <p>
+                  <span className="inline-block bg-cyan-400 text-black text-xs font-extrabold px-2 py-0.5 rounded-full mr-1.5">
                     FROZEN
                   </span>
-                  Hard freeze with no thaw in 48hrs — ads killed, leads would
-                  decay.
+                  Hard freeze, no 48hr thaw — leads decay, spend killed.
                 </p>
               </div>
             </div>
+          </div>
+
+          {/* Fall cleanup mode */}
+          <div className="mt-6 pt-5 border-t border-slate-700/50">
+            <h4 className="text-slate-200 font-semibold mb-2">Fall Cleanup Mode (Oct 1 – Nov 15)</h4>
+            <p className="text-sm text-slate-300 leading-relaxed">
+              Automatically activates for leaf season. Light rain and drizzle are ignored
+              (you can blow leaves in mist), but heavy rain and storms still flag.
+              Ads shift to prioritize leaf cleanup leads.
+            </p>
           </div>
 
           {/* Ad spend ratings */}
-          <div className="mt-4 pt-4 border-t border-slate-700/50">
-            <h4 className="text-slate-300 font-medium mb-2">Ad Spend Ratings</h4>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm text-slate-400">
+          <div className="mt-5 pt-5 border-t border-slate-700/50">
+            <h4 className="text-slate-200 font-semibold mb-3">Ad Spend Ratings</h4>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm text-slate-300">
               <p>
                 <span className="inline-block w-3 h-3 rounded-full bg-emerald-500 mr-2" />
-                <strong className="text-slate-300">Push (70+):</strong> Max
-                spend
+                <strong className="text-white">Push (70+):</strong> Max spend
               </p>
               <p>
                 <span className="inline-block w-3 h-3 rounded-full bg-blue-500 mr-2" />
-                <strong className="text-slate-300">Steady (45-69):</strong>{" "}
-                Normal
+                <strong className="text-white">Steady (45-69):</strong> Normal
               </p>
               <p>
-                <span className="inline-block w-3 h-3 rounded-full bg-yellow-500 mr-2" />
-                <strong className="text-slate-300">Reduce (15-44):</strong> Pull
-                back
+                <span className="inline-block w-3 h-3 rounded-full bg-amber-500 mr-2" />
+                <strong className="text-white">Reduce (15-44):</strong> Pull back
               </p>
               <p>
                 <span className="inline-block w-3 h-3 rounded-full bg-red-500 mr-2" />
-                <strong className="text-slate-300">Pause (0-14):</strong> Bank
-                it
+                <strong className="text-white">Pause (0-14):</strong> Bank it
               </p>
             </div>
           </div>
 
-          <p className="text-xs text-slate-500 mt-4">
+          <p className="text-xs text-slate-400 mt-5">
             Formula: Ad Score = (Today&apos;s Ops × 30%) + (Best upcoming day × 70%).
             Banked savings from bad weeks are redistributed to the next Sun Window.
-            $25k annual budget across a 30-week season (Apr–Oct).
+            $25k annual budget across a 32-week season (Apr–mid Nov).
+            Click &quot;Details&quot; on any day card to see the full scoring math.
           </p>
         </div>
       </main>

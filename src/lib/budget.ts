@@ -1,43 +1,156 @@
-import { DayForecast, ScoredDay, WeeklyBudget, SeasonConfig } from "./types";
-import { format, parseISO, startOfWeek, endOfWeek } from "date-fns";
+import {
+  DayForecast,
+  ScoredDay,
+  WeeklyBudget,
+  SeasonConfig,
+  SeasonMode,
+  SEVERE_WEATHER_CODES,
+  MODERATE_WEATHER_CODES,
+  LIGHT_PRECIP_CODES,
+} from "./types";
+import { format, parseISO, startOfWeek, endOfWeek, getMonth, getDate } from "date-fns";
 
 // =============================================================================
-// STEP 1: Score a single day for OPERATIONAL workability (0-100)
-// "Can we physically pressure wash today?"
+// HELPERS
 // =============================================================================
-export function scoreOperational(day: DayForecast): number {
+
+/** Determine if a date falls in the fall cleanup window */
+function getSeasonMode(dateStr: string, config: SeasonConfig): SeasonMode {
+  const date = parseISO(dateStr);
+  const month = getMonth(date) + 1; // 1-indexed
+  const day = getDate(date);
+  const [fcMonth, fcDay] = config.fallCleanupStart.split("-").map(Number);
+  const [seMonth, seDay] = config.seasonEnd.split("-").map(Number);
+
+  const dayNum = month * 100 + day;
+  const fcNum = fcMonth * 100 + fcDay;
+  const seNum = seMonth * 100 + seDay;
+
+  return dayNum >= fcNum && dayNum <= seNum ? "fall-cleanup" : "pressure-washing";
+}
+
+// =============================================================================
+// OPERATIONAL SCORE (0-100): "Can we physically work today?"
+//
+// Modes:
+//   pressure-washing — standard rain/temp/wind penalties
+//   fall-cleanup     — light rain OK, heavy rain still bad, ignore drizzle
+// =============================================================================
+export function scoreOperational(
+  day: DayForecast,
+  mode: SeasonMode
+): { score: number; reasons: string[]; isStormWatch: boolean; isHeatAdvisory: boolean } {
   let score = 100;
+  const reasons: string[] = [];
+  let isStormWatch = false;
+  let isHeatAdvisory = false;
 
-  // --- Precipitation ---
-  if (day.precipProbability >= 80) score -= 60;
-  else if (day.precipProbability >= 60) score -= 40;
-  else if (day.precipProbability >= 40) score -= 20;
-  else if (day.precipProbability >= 20) score -= 5;
+  // ===== STORM WATCH (both modes) =====
+  // Wind gusts > 35mph OR severe weather codes → hard stop
+  if (day.windGusts > 35 || SEVERE_WEATHER_CODES.includes(day.weatherCode)) {
+    isStormWatch = true;
+    score = 0;
+    if (day.windGusts > 35) {
+      reasons.push(`Storm Watch: ${day.windGusts} mph gusts — unsafe, all work stopped`);
+    }
+    if (SEVERE_WEATHER_CODES.includes(day.weatherCode)) {
+      reasons.push(`Storm Watch: ${day.weatherDescription} — dangerous conditions`);
+    }
+    return { score, reasons, isStormWatch, isHeatAdvisory };
+  }
 
-  if (day.precipAmount >= 0.5) score -= 20;
-  else if (day.precipAmount >= 0.25) score -= 10;
+  // ===== PRECIPITATION =====
+  if (mode === "fall-cleanup") {
+    // Fall cleanup: light rain/drizzle is OK (you can blow leaves in mist)
+    const isLightPrecip = LIGHT_PRECIP_CODES.includes(day.weatherCode);
+    if (isLightPrecip) {
+      // No penalty for light rain during leaf season
+      reasons.push("Light rain — OK for leaf cleanup");
+    } else if (day.precipProbability >= 80) {
+      score -= 50;
+      reasons.push(`${day.precipProbability}% chance of heavy rain — too wet for leaf work`);
+    } else if (day.precipProbability >= 60) {
+      score -= 30;
+      reasons.push(`${day.precipProbability}% rain chance — risky for leaf cleanup`);
+    } else if (day.precipProbability >= 40 && day.precipAmount >= 0.25) {
+      score -= 15;
+      reasons.push(`${day.precipProbability}% rain, ${day.precipAmount}" — moderate, may slow work`);
+    }
+  } else {
+    // Pressure washing: standard penalties
+    if (day.precipProbability >= 80) {
+      score -= 60;
+      reasons.push(`${day.precipProbability}% chance of rain — likely washout`);
+    } else if (day.precipProbability >= 60) {
+      score -= 40;
+      reasons.push(`${day.precipProbability}% chance of rain — risky`);
+    } else if (day.precipProbability >= 40) {
+      score -= 20;
+      reasons.push(`${day.precipProbability}% chance of rain — possible disruption`);
+    } else if (day.precipProbability >= 20) {
+      score -= 5;
+      reasons.push(`${day.precipProbability}% chance of rain — minor risk`);
+    }
 
-  // --- Temperature ---
-  if (day.tempHigh <= 32) score -= 80;
-  else if (day.tempHigh < 40) score -= 50;
-  else if (day.tempHigh < 50) score -= 20;
-  else if (day.tempHigh > 95) score -= 15;
+    if (day.precipAmount >= 0.5) {
+      score -= 20;
+      reasons.push(`${day.precipAmount}" expected rainfall — heavy`);
+    } else if (day.precipAmount >= 0.25) {
+      score -= 10;
+      reasons.push(`${day.precipAmount}" expected rainfall — moderate`);
+    }
+  }
 
-  // --- Wind ---
-  if (day.windSpeed >= 30) score -= 25;
-  else if (day.windSpeed >= 20) score -= 10;
+  // ===== TEMPERATURE =====
+  if (day.tempHigh <= 32) {
+    score -= 80;
+    reasons.push(`High of only ${day.tempHigh}°F — freezing, cannot work`);
+  } else if (day.tempHigh < 40) {
+    score -= 50;
+    reasons.push(`High of only ${day.tempHigh}°F — too cold, risk of ice`);
+  } else if (day.tempHigh < 50) {
+    score -= 20;
+    reasons.push(`High of ${day.tempHigh}°F — chilly for outdoor work`);
+  } else if (day.tempHigh > 92) {
+    // HEAT ADVISORY: Hard on crews, chemicals dry too fast
+    isHeatAdvisory = true;
+    score -= 25;
+    reasons.push(`Heat Advisory: ${day.tempHigh}°F — hard on crews, chemicals dry too fast`);
+  }
 
-  // --- Severe weather codes ---
-  const severeWeather = [65, 67, 75, 82, 86, 95, 96, 99];
-  const moderateWeather = [63, 66, 73, 81, 85];
-  if (severeWeather.includes(day.weatherCode)) score -= 20;
-  else if (moderateWeather.includes(day.weatherCode)) score -= 10;
+  // ===== WIND (non-storm) =====
+  if (day.windSpeed >= 30) {
+    score -= 25;
+    reasons.push(`${day.windSpeed} mph winds — dangerous for ladder work`);
+  } else if (day.windSpeed >= 20) {
+    score -= 10;
+    reasons.push(`${day.windSpeed} mph winds — spray drift / leaf scatter issues`);
+  }
 
-  // Sunday penalty
+  // ===== MODERATE WEATHER CODES =====
+  if (MODERATE_WEATHER_CODES.includes(day.weatherCode)) {
+    score -= 10;
+    reasons.push(`${day.weatherDescription}`);
+  }
+
+  // ===== SUNDAY =====
   const date = parseISO(day.date);
-  if (date.getDay() === 0) score -= 50;
+  if (date.getDay() === 0) {
+    score -= 50;
+    reasons.push("Sunday — crews typically off");
+  }
 
-  return Math.max(0, Math.min(100, score));
+  score = Math.max(0, Math.min(100, score));
+
+  if (reasons.length === 0) {
+    reasons.push(
+      mode === "fall-cleanup"
+        ? "Clear conditions — great day for leaf cleanup"
+        : "Clear conditions — great work day"
+    );
+  }
+
+  return { score, reasons, isStormWatch, isHeatAdvisory };
 }
 
 function getOperationalRating(score: number): ScoredDay["operationalRating"] {
@@ -47,63 +160,57 @@ function getOperationalRating(score: number): ScoredDay["operationalRating"] {
   return "washout";
 }
 
-function getOperationalReasons(day: DayForecast): string[] {
-  const reasons: string[] = [];
-
-  if (day.precipProbability >= 80) reasons.push(`${day.precipProbability}% chance of rain — likely washout`);
-  else if (day.precipProbability >= 60) reasons.push(`${day.precipProbability}% chance of rain — risky`);
-  else if (day.precipProbability >= 40) reasons.push(`${day.precipProbability}% chance of rain — possible disruption`);
-  else if (day.precipProbability >= 20) reasons.push(`${day.precipProbability}% chance of rain — minor risk`);
-
-  if (day.precipAmount >= 0.5) reasons.push(`${day.precipAmount}" expected rainfall — heavy`);
-  else if (day.precipAmount >= 0.25) reasons.push(`${day.precipAmount}" expected rainfall — moderate`);
-
-  if (day.tempHigh <= 32) reasons.push(`High of only ${day.tempHigh}°F — freezing, cannot pressure wash`);
-  else if (day.tempHigh < 40) reasons.push(`High of only ${day.tempHigh}°F — too cold, risk of ice`);
-  else if (day.tempHigh < 50) reasons.push(`High of ${day.tempHigh}°F — chilly for outdoor work`);
-  else if (day.tempHigh > 95) reasons.push(`High of ${day.tempHigh}°F — excessive heat`);
-
-  if (day.windSpeed >= 30) reasons.push(`${day.windSpeed} mph winds — dangerous for ladder work`);
-  else if (day.windSpeed >= 20) reasons.push(`${day.windSpeed} mph winds — spray drift issues`);
-
-  const severeWeather = [65, 67, 75, 82, 86, 95, 96, 99];
-  const moderateWeather = [63, 66, 73, 81, 85];
-  if (severeWeather.includes(day.weatherCode)) reasons.push(`${day.weatherDescription} — severe conditions`);
-  else if (moderateWeather.includes(day.weatherCode)) reasons.push(`${day.weatherDescription}`);
-
-  const date = parseISO(day.date);
-  if (date.getDay() === 0) reasons.push("Sunday — crews typically off");
-
-  if (reasons.length === 0) reasons.push("Clear conditions — great work day");
-
-  return reasons;
-}
-
 // =============================================================================
-// STEP 2: PREDICTIVE AD SPEND SCORING
-// The core innovation: We don't just look at today, we look ahead.
+// PREDICTIVE AD SPEND SCORING
 //
-// Formula: AdSpendScore = (TodayOperational * 0.30) + (MaxFutureScore_Next4Days * 0.70)
+// Formula: AdSpendScore = (TodayOps * 0.30) + (MaxFutureOps_Next4Days * 0.70)
 //
 // Modifiers:
-//   - Sun Window: If a "great" day (op score >= 75) is within next 5 days,
-//     apply 1.2x multiplier to the 3 days leading up to it
-//   - Hard Freeze Kill-Switch: If temp < 36°F, score = 0
-//     UNLESS a thaw (>= 45°F) is within the next 2 days
+//   - Sun Window: great day within 3 days → 1.2x boost
+//   - Hard Freeze: < 36°F with no 48hr thaw → kill spend
+//   - Storm Watch: gusts > 35mph or severe weather → kill BOTH ops and ads
+//   - Heat Advisory: > 92°F → reduce ops but KEEP ads high (people inside browsing)
 // =============================================================================
-export function calculatePredictiveScores(days: DayForecast[]): ScoredDay[] {
-  // First pass: calculate all operational scores
-  const opScores = days.map((d) => scoreOperational(d));
+export function calculatePredictiveScores(
+  days: DayForecast[],
+  config: SeasonConfig
+): ScoredDay[] {
+  // Determine season mode per day
+  const modes = days.map((d) => getSeasonMode(d.date, config));
 
-  // Second pass: calculate predictive ad spend scores with full lookahead
+  // First pass: operational scores
+  const opResults = days.map((d, i) => scoreOperational(d, modes[i]));
+  const opScores = opResults.map((r) => r.score);
+
+  // Second pass: predictive ad spend scores
   return days.map((day, i) => {
-    const opScore = opScores[i];
+    const { score: opScore, reasons, isStormWatch, isHeatAdvisory } = opResults[i];
     const opRating = getOperationalRating(opScore);
-    const reasons = getOperationalReasons(day);
     const adReasons: string[] = [];
+    const mode = modes[i];
+
+    // --- STORM WATCH: kill BOTH scores ---
+    if (isStormWatch) {
+      return {
+        ...day,
+        operationalScore: 0,
+        operationalRating: "washout" as const,
+        adSpendScore: 0,
+        adSpendRating: "pause" as const,
+        reasons,
+        adReasons: ["Storm Watch active — all spend paused, unsafe conditions"],
+        planningAlert: false,
+        planningAlertMessage: null,
+        isFrozen: false,
+        isStormWatch: true,
+        isHeatAdvisory: false,
+        isSunWindowLeadUp: false,
+        sunWindowTarget: null,
+        seasonMode: mode,
+      };
+    }
 
     // --- LOOKAHEAD BIAS ---
-    // Find the highest operational score in the next 4 days
     let maxFutureScore = 0;
     for (let j = i + 1; j <= Math.min(i + 4, days.length - 1); j++) {
       if (opScores[j] > maxFutureScore) {
@@ -111,15 +218,22 @@ export function calculatePredictiveScores(days: DayForecast[]): ScoredDay[] {
       }
     }
 
-    // Weighted average: today 30%, best upcoming day 70%
     let adSpendScore = Math.round(opScore * 0.3 + maxFutureScore * 0.7);
     adReasons.push(
       `Lookahead: today ${opScore} × 30% + best upcoming ${maxFutureScore} × 70% = ${adSpendScore}`
     );
 
+    // --- HEAT ADVISORY: Ops reduced but ADS stays high ---
+    // People are inside in the AC, browsing their phones. Great ad time.
+    if (isHeatAdvisory) {
+      const preHeatScore = adSpendScore;
+      adSpendScore = Math.max(adSpendScore, 75); // Floor at 75 during heat
+      adReasons.push(
+        `Heat Advisory: crews struggle at ${day.tempHigh}°F but homeowners are inside browsing → ads boosted (${preHeatScore} → ${adSpendScore})`
+      );
+    }
+
     // --- SUN WINDOW TRIGGER ---
-    // If any day in the next 5 days has an operational score >= 75 ("great"),
-    // and this day is within the 3-day lead-up, apply 1.2x multiplier
     let isSunWindowLeadUp = false;
     let sunWindowTarget: string | null = null;
     for (let j = i + 1; j <= Math.min(i + 5, days.length - 1); j++) {
@@ -133,14 +247,12 @@ export function calculatePredictiveScores(days: DayForecast[]): ScoredDay[] {
           adReasons.push(
             `Sun Window: great day (${targetDayOfWeek}) in ${daysUntilGreat}d → 1.2× boost`
           );
-          break; // only apply once
+          break;
         }
       }
     }
 
     // --- HARD FREEZE KILL-SWITCH ---
-    // If today's high is below 36°F, kill ad spend
-    // UNLESS a thaw (>= 45°F) is coming within 48 hours (2 days)
     let isFrozen = false;
     if (day.tempHigh < 36) {
       let thawComing = false;
@@ -150,7 +262,6 @@ export function calculatePredictiveScores(days: DayForecast[]): ScoredDay[] {
           break;
         }
       }
-
       if (!thawComing) {
         isFrozen = true;
         adSpendScore = 0;
@@ -165,8 +276,6 @@ export function calculatePredictiveScores(days: DayForecast[]): ScoredDay[] {
     }
 
     // --- EXTENDED FREEZE CHECK ---
-    // Even if today isn't frozen, check if we're in a 3+ day freeze streak
-    // where leads would decay before work can happen
     if (!isFrozen && day.tempHigh < 40) {
       let consecutiveFreezeDays = 0;
       for (let j = i; j <= Math.min(i + 2, days.length - 1); j++) {
@@ -192,21 +301,18 @@ export function calculatePredictiveScores(days: DayForecast[]): ScoredDay[] {
     else if (adSpendScore >= 15) adSpendRating = "reduce";
     else adSpendRating = "pause";
 
-    // Planning Alert: today is operationally bad but we should still advertise
-    // (because a Sun Window is coming and people are in planning mode)
+    // Planning Alert
     const planningAlert = opRating === "washout" && adSpendScore >= 45;
     const planningAlertMessage = planningAlert
       ? sunWindowTarget
-        ? `Bad day to wash, great day to advertise! Homeowners are planning for ${format(
+        ? `Bad day to ${mode === "fall-cleanup" ? "clean" : "wash"}, great day to advertise! Homeowners are planning for ${format(
             parseISO(sunWindowTarget),
             "EEEE"
           )}.`
-        : "Bad day to wash, but upcoming days look good — capture planning-phase searches."
+        : isHeatAdvisory
+        ? "Too hot for crews, but homeowners are inside browsing. Capture the intent!"
+        : `Bad day to ${mode === "fall-cleanup" ? "clean" : "wash"}, but upcoming days look good — capture planning-phase searches.`
       : null;
-
-    if (adReasons.length === 0) {
-      adReasons.push("Standard spend — no special conditions");
-    }
 
     return {
       ...day,
@@ -219,21 +325,23 @@ export function calculatePredictiveScores(days: DayForecast[]): ScoredDay[] {
       planningAlert,
       planningAlertMessage,
       isFrozen,
+      isStormWatch: false,
+      isHeatAdvisory,
       isSunWindowLeadUp,
       sunWindowTarget,
+      seasonMode: mode,
     };
   });
 }
 
 // =============================================================================
-// STEP 3: WEEKLY BUDGET WITH BANKING & REDISTRIBUTION
-// Bad weeks "bank" unspent budget. Next good week gets the banked amount on top.
+// WEEKLY BUDGET WITH BANKING & REDISTRIBUTION
 // =============================================================================
 export function calculateWeeklyBudgets(
   days: DayForecast[],
   config: SeasonConfig
 ): WeeklyBudget[] {
-  const scoredDays = calculatePredictiveScores(days);
+  const scoredDays = calculatePredictiveScores(days, config);
 
   // Group by week (Mon-Sun)
   const weeks = new Map<string, ScoredDay[]>();
@@ -247,10 +355,9 @@ export function calculateWeeklyBudgets(
   }
 
   const weekEntries = Array.from(weeks.entries());
-  const seasonWeeks = 30;
+  const seasonWeeks = 32; // Extended for fall cleanup (Apr-mid Nov)
   const baseWeeklyBudget = config.annualBudget / seasonWeeks;
 
-  // Calculate ad-spend-based week scores (excluding Sundays)
   const weekAdScores = weekEntries.map(([, weekDays]) => {
     const workDays = weekDays.filter((d) => parseISO(d.date).getDay() !== 0);
     return workDays.length > 0
@@ -259,15 +366,14 @@ export function calculateWeeklyBudgets(
   });
 
   const totalAdScore = weekAdScores.reduce((sum, s) => sum + s, 0);
-  const avgAdScore = weekEntries.length > 0 ? totalAdScore / weekEntries.length : 50;
+  const avgAdScore =
+    weekEntries.length > 0 ? totalAdScore / weekEntries.length : 50;
 
-  // First pass: calculate raw budgets and identify banked savings
   const rawBudgets = weekAdScores.map((score) => {
     const multiplier = avgAdScore > 0 ? score / avgAdScore : 1;
     return Math.round(baseWeeklyBudget * multiplier);
   });
 
-  // Banking: any week spending below base "banks" the difference
   let bankedTotal = 0;
   const bankedPerWeek: number[] = [];
   for (let i = 0; i < rawBudgets.length; i++) {
@@ -280,22 +386,20 @@ export function calculateWeeklyBudgets(
     }
   }
 
-  // Redistribution: banked money goes to the next "push" week (adScore >= 70)
-  // If no push week exists, distribute evenly to above-average weeks
   const finalBudgets = [...rawBudgets];
   let remainingBank = bankedTotal;
 
-  // First try: pour banked money into push-quality weeks
   for (let i = 0; i < finalBudgets.length && remainingBank > 0; i++) {
     if (weekAdScores[i] >= 70) {
-      // This is a Sun Window week — give it the banked savings
-      const boost = Math.min(remainingBank, Math.round(baseWeeklyBudget * 0.5)); // cap at 50% boost
+      const boost = Math.min(
+        remainingBank,
+        Math.round(baseWeeklyBudget * 0.5)
+      );
       finalBudgets[i] += boost;
       remainingBank -= boost;
     }
   }
 
-  // If there's still banked money left, spread it to any above-average week
   if (remainingBank > 0) {
     const aboveAvgWeeks = weekAdScores.filter((s) => s >= avgAdScore).length;
     if (aboveAvgWeeks > 0) {
@@ -329,15 +433,26 @@ export function calculateWeeklyBudgets(
       (d) => d.adSpendRating !== "pause"
     ).length;
     const recommendedDailyBudget =
-      adSpendWorkDays > 0 ? Math.round(recommendedBudget / adSpendWorkDays) : 0;
+      adSpendWorkDays > 0
+        ? Math.round(recommendedBudget / adSpendWorkDays)
+        : 0;
 
-    let budgetReason: string;
     const hasSunWindow = weekDays.some((d) => d.isSunWindowLeadUp);
     const hasPlanningAlerts = weekDays.some((d) => d.planningAlert);
+    const hasStormWatch = weekDays.some((d) => d.isStormWatch);
+    const isFallCleanup = weekDays.some(
+      (d) => d.seasonMode === "fall-cleanup"
+    );
 
-    if (avgAdSpend >= 70) {
+    let budgetReason: string;
+    if (hasStormWatch) {
+      budgetReason =
+        "Storm Watch days this week — spend paused during dangerous conditions, banked for later";
+    } else if (avgAdSpend >= 70) {
       budgetReason = hasSunWindow
-        ? "Sun Window ahead — push spend hard, capture planning-phase leads before the good days"
+        ? "Sun Window ahead — push spend hard, capture planning-phase leads"
+        : isFallCleanup
+        ? "Great week for leaf cleanup ads — homeowners seeing leaves pile up"
         : "Great week ahead — maximize ad spend, homeowners will be booking";
     } else if (avgAdSpend >= 45) {
       budgetReason = hasPlanningAlerts
@@ -364,17 +479,4 @@ export function calculateWeeklyBudgets(
       days: weekDays,
     };
   });
-}
-
-// Season summary
-export function getSeasonSummary(config: SeasonConfig) {
-  const weeklyBase = Math.round(config.annualBudget / 30);
-  const dailyBase = Math.round(weeklyBase / 6);
-  return {
-    annualBudget: config.annualBudget,
-    seasonWeeks: 30,
-    baseWeeklyBudget: weeklyBase,
-    baseDailyBudget: dailyBase,
-    serviceArea: config.serviceArea,
-  };
 }
